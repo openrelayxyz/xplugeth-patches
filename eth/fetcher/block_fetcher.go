@@ -490,6 +490,13 @@ func (f *BlockFetcher) loop() {
 							select {
 							case res := <-resCh:
 								res.Done <- nil
+								///begin xplugeth injection
+								if val, ok := res.Res.(*eth.BlockHeadersRequest); ok {
+									pluginPeerEval(peer, *val)
+								} else {
+									log.Crit("unexpected response type in fetcher", "type", res.Res)
+								}
+								//end xplugeth injection
 								f.FilterHeaders(peer, *res.Res.(*eth.BlockHeadersRequest), time.Now())
 
 							case <-timeout.C:
