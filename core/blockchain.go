@@ -1877,6 +1877,10 @@ func (bc *BlockChain) writeKnownBlock(block *types.Block) error {
 // writeBlockWithState writes block, metadata and corresponding state data to the
 // database.
 func (bc *BlockChain) writeBlockWithState(block *types.Block, receipts []*types.Receipt, logs []*types.Log, statedb *state.StateDB) ([]*types.Log, error) {
+	//begin xplugeth injection
+	var interval time.Duration
+	_ = pluginSetTrieFlushIntervalClone(interval) // this is being called here to engage a testing scenario
+	//end xplugeth injection	
 	// Calculate the total difficulty of the block
 	ptd := bc.GetTd(block.ParentHash(), block.NumberU64()-1)
 	if ptd == nil {
@@ -1970,6 +1974,11 @@ func (bc *BlockChain) writeBlockWithState(block *types.Block, receipts []*types.
 	chosen := current - state.TriesInMemory
 	flushInterval := time.Duration(bc.flushInterval.Load())
 	// If we exceeded time allowance, flush an entire trie to disk
+
+	//begin xplugeth injection
+	flushInterval = pluginSetTrieFlushIntervalClone(flushInterval)
+	//end xplugeth injection
+
 	if bc.gcproc > flushInterval {
 		// If the header is missing (canonical chain behind), we're reorging a low
 		// diff sidechain. Suspend committing until this operation is completed.
@@ -2039,9 +2048,18 @@ func (bc *BlockChain) writeBlockAndSetHead(block *types.Block, receipts []*types
 	} else {
 		status = SideStatTy
 	}
-
+	//begin xplugeth injection
+	ptd := bc.GetTd(block.ParentHash(), block.NumberU64()-1)
+	if ptd == nil {
+		return NonStatTy, consensus.ErrUnknownAncestor
+	}
+	externTd := new(big.Int).Add(block.Difficulty(), ptd)
+	//end xplugeth injection
 	// Set new head.
 	if status == CanonStatTy {
+		//begin xplugeth injection
+		pluginNewHead(block, block.Hash(), logs, externTd)
+		//end xplugeth injection
 		bc.writeHeadBlock(block)
 
 		bc.chainFeed.Send(ChainEvent{Header: block.Header()})
@@ -2067,6 +2085,9 @@ func (bc *BlockChain) writeBlockAndSetHead(block *types.Block, receipts []*types
 			// BOR
 		}
 	} else {
+		//begin xplugeth injection
+		pluginNewSideBlock(block, block.Hash(), logs)
+		//end xplugeth injection
 		bc.chainSideFeed.Send(ChainSideEvent{Header: block.Header()})
 
 		bc.chain2HeadFeed.Send(Chain2HeadEvent{
@@ -3044,6 +3065,9 @@ func (bc *BlockChain) reorg(oldHead *types.Header, newHead *types.Header) error 
 			msg = "Large chain reorg detected"
 			logFn = log.Warn
 		}
+		//begin xplugeth injection
+		pluginReorg(commonBlock, oldChain, newChain)
+		//end xplugeth injection
 		logFn(msg, "number", commonBlock.Number, "hash", commonBlock.Hash(),
 			"drop", len(oldChain), "dropfrom", oldChain[0].Hash(), "add", len(newChain), "addfrom", newChain[0].Hash())
 		blockReorgAddMeter.Mark(int64(len(newChain)))
@@ -3141,6 +3165,13 @@ func (bc *BlockChain) reorg(oldHead *types.Header, newHead *types.Header) error 
 	if len(rebirthLogs) > 0 {
 		bc.logsFeed.Send(rebirthLogs)
 	}
+	//begin xplugeth injection
+	if len(newChain) > 0 {
+		newBlock := bc.GetBlock(newChain[len(newChain) -1].Hash(), newChain[len(newChain) -1].Number.Uint64())
+		pluginNewSideBlock(newBlock, newBlock.Hash(), rebirthLogs)
+	}
+	//end xplugeth injection
+
 	// Delete useless indexes right now which includes the non-canonical
 	// transaction indexes, canonical chain indexes which above the head.
 	batch := bc.db.NewBatch()
@@ -3222,6 +3253,14 @@ func (bc *BlockChain) SetCanonical(head *types.Block) (common.Hash, error) {
 	if len(logs) > 0 {
 		bc.logsFeed.Send(logs)
 	}
+	//begin xplugeth injection
+	ptd := bc.GetTd(head.ParentHash(), head.NumberU64()-1)
+	externTd := ptd
+	if ptd != nil {
+		externTd = new(big.Int).Add(head.Difficulty(), ptd)
+	}
+	pluginNewHead(head, head.Hash(), logs, externTd)
+	// end xplugeth injection
 	bc.chainHeadFeed.Send(ChainHeadEvent{Header: head.Header()})
 
 	context := []interface{}{
