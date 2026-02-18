@@ -52,6 +52,9 @@ func newFreezerBatch(f *Freezer) *freezerBatch {
 // Append adds an RLP-encoded item of the given kind.
 func (batch *freezerBatch) Append(kind string, num uint64, item interface{}) error {
 	if table := batch.tables[kind]; table != nil {
+		//begin xplugeth injection
+		PluginTrackUpdate(num, kind, item)
+		//end xplugeth injection
 		return table.Append(num, item)
 	}
 	return errUnknownTable
@@ -60,6 +63,9 @@ func (batch *freezerBatch) Append(kind string, num uint64, item interface{}) err
 // AppendRaw adds an item of the given kind.
 func (batch *freezerBatch) AppendRaw(kind string, num uint64, item []byte) error {
 	if table := batch.tables[kind]; table != nil {
+		//begin xplugeth injection
+		PluginTrackUpdate(num, kind, item)
+		//end xplugeth injection
 		return table.AppendRaw(num, item)
 	}
 	return errUnknownTable
