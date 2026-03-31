@@ -1362,6 +1362,10 @@ func (s *StateDB) commit(deleteEmptyObjects bool, noStorageWiping bool, blockNum
 	origin := s.originalRoot
 	s.originalRoot = root
 
+	//begin xplugeth code injection
+	writeToRootMap(root, deletes)
+	//end xplugeth injection
+
 	return newStateUpdate(noStorageWiping, origin, root, blockNumber, deletes, updates, nodes), nil
 }
 
@@ -1377,6 +1381,12 @@ func (s *StateDB) commitAndFlush(block uint64, deleteEmptyObjects bool, noStorag
 			return nil, err
 		}
 	}
+	//begin xplugeth code injection
+	if !ret.empty() {
+		pluginStateUpdate(ret.root, ret.originRoot, s.db.Snapshot(), s.trie, ret.accounts, ret.storages, ret.codes)
+	}
+	//end xplugeth injection
+
 	start := time.Now()
 	if err := s.db.Commit(ret); err != nil {
 		return nil, err
